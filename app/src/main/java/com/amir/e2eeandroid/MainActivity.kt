@@ -109,7 +109,7 @@ class MainActivity : Activity() {
     }
 
     private fun field(hintText: String, value: String): EditText =
-        EditText(this).apply { hint = hintText; setText(value); singleLine = hintText != "Message" }
+        EditText(this).apply { hint = hintText; setText(value); setSingleLine(hintText != "Message") }
 
     private fun label(text: String) = TextView(this).apply {
         this.text = text; textSize = 16f; setPadding(0, 14, 0, 6)
