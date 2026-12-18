@@ -74,7 +74,7 @@ class BluetoothDirect(
         onStatus("Direct Bluetooth connection established")
         val reader = BufferedReader(InputStreamReader(connected.inputStream, Charsets.UTF_8))
         try {
-            while (!connected.isClosed) {
+            while (true) {
                 val line = reader.readLine() ?: break
                 if (line.length <= 100_000) {
                     try { onEvent(JSONObject(line)) } catch (_: Exception) { }
