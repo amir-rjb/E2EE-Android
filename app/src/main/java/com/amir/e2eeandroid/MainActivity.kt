@@ -256,7 +256,7 @@ class MainActivity : Activity() {
             }
         }
         relay.sendAsync(JSONObject().put("type", "GROUP_SEND").put("group_id", gid)
-            .put("message_length", messageInput.text.toString().length).put("encrypted_for", packages))
+            .put("message_length", messageInput.text.toString().codePointCount(0, messageInput.text.toString().length)).put("encrypted_for", packages))
         messageInput.text.clear()
     }
 
