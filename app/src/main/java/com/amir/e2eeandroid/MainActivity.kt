@@ -1,9 +1,10 @@
 package com.amir.e2eeandroid
 
 import android.app.Activity
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
-import android.view.Gravity
-import android.view.View
 import android.widget.*
 import org.json.JSONObject
 
@@ -19,6 +20,9 @@ class MainActivity : Activity() {
     private lateinit var groupNameInput: EditText
     private lateinit var groupMembersInput: EditText
     private lateinit var groupIdInput: EditText
+    private lateinit var bluetoothAddressInput: EditText
+    private var bluetooth: BluetoothDirect? = null
+    private var bluetoothPeerPublicKey: String? = null
     private val onlineUsers = linkedMapOf<String, JSONObject>()
     private val groups = linkedMapOf<String, JSONObject>()
 
@@ -53,6 +57,18 @@ class MainActivity : Activity() {
                 identity.userId, identity.publicKeyBase64())
         })
         content.addView(action("Disconnect") { relay.close() })
+
+        content.addView(label("Direct Bluetooth (pair devices in Android Settings first)"))
+        bluetoothAddressInput = field("Paired device MAC address", "")
+        content.addView(bluetoothAddressInput)
+        content.addView(action("Start Bluetooth server / wait for peer") {
+            if (ensureBluetoothPermissions()) startBluetoothServer()
+        })
+        content.addView(action("Connect to paired Bluetooth device") {
+            if (ensureBluetoothPermissions()) connectBluetooth()
+        })
+        content.addView(action("Disconnect Bluetooth") { bluetooth?.close() })
+        content.addView(action("Send direct Bluetooth message") { sendBluetoothMessage() })
 
         content.addView(label("Online users"))
         content.addView(action("Refresh users") { relay.sendAsync(JSONObject().put("type", "LIST")) })
@@ -119,6 +135,15 @@ class MainActivity : Activity() {
                     try { append("[$sender] ${identity.open(event.getString("ciphertext"))}") }
                     catch (e: Exception) { append("Encrypted message from $sender could not be opened: ${e.message}") }
                 }
+                "PEER_HELLO" -> {
+                    bluetoothPeerPublicKey = event.optString("public_key").takeIf { it.isNotBlank() }
+                    append("Bluetooth peer identity received: ${event.optString("username")} / ${event.optString("user_id")}")
+                }
+                "PEER_MESSAGE" -> {
+                    val sender = event.optString("sender", "Bluetooth peer")
+                    try { append("[Bluetooth: $sender] ${identity.open(event.getString("ciphertext"))}") }
+                    catch (e: Exception) { append("Bluetooth message could not be decrypted: ${e.message}") }
+                }
                 "GROUP_CREATED" -> {
                     val group = event.optJSONObject("group") ?: return@runOnUiThread
                     groups[group.optString("group_id")] = group
@@ -138,6 +163,65 @@ class MainActivity : Activity() {
                 else -> append(event.toString())
             }
         }
+    }
+
+    private fun ensureBluetoothPermissions(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
+        val needed = arrayOf(
+            Manifest.permission.BLUETOOTH_CONNECT,
+            Manifest.permission.BLUETOOTH_SCAN,
+            Manifest.permission.BLUETOOTH_ADVERTISE
+        )
+        val missing = needed.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        if (missing.isEmpty()) return true
+        requestPermissions(missing.toTypedArray(), 702)
+        append("Bluetooth permissions requested. Grant them, then tap the Bluetooth action again.")
+        return false
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int, permissions: Array<out String>, grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 702) {
+            append(if (grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED })
+                "Bluetooth permissions granted. Tap a Bluetooth action again."
+            else "Bluetooth permissions were not granted.")
+        }
+    }
+
+    private fun newBluetoothTransport(): BluetoothDirect {
+        val hello = JSONObject()
+            .put("type", "PEER_HELLO")
+            .put("username", usernameInput.text.toString().trim().ifBlank { "android_user" })
+            .put("user_id", identity.userId)
+            .put("public_key", identity.publicKeyBase64())
+        return BluetoothDirect(this, hello, { event ->
+            runOnUiThread { handleEvent(event) }
+        }, { status -> runOnUiThread { append(status) } })
+    }
+
+    private fun startBluetoothServer() {
+        bluetoothPeerPublicKey = null
+        bluetooth = newBluetoothTransport()
+        bluetooth?.startServer()
+    }
+
+    private fun connectBluetooth() {
+        val address = bluetoothAddressInput.text.toString().trim()
+        require(address.isNotBlank()) { "Enter the paired device MAC address" }
+        bluetoothPeerPublicKey = null
+        bluetooth = newBluetoothTransport()
+        bluetooth?.connect(address)
+    }
+
+    private fun sendBluetoothMessage() {
+        val peerKey = bluetoothPeerPublicKey ?: throw IllegalStateException("Connect to a Bluetooth peer first")
+        val cipher = identity.seal(messageInput.text.toString(), peerKey)
+        bluetooth?.sendAsync(JSONObject().put("type", "PEER_MESSAGE")
+            .put("sender", usernameInput.text.toString().trim())
+            .put("ciphertext", cipher))
+        messageInput.text.clear()
     }
 
     private fun sendPrivate() {
@@ -178,6 +262,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         relay.close()
+        bluetooth?.close()
         super.onDestroy()
     }
 }
