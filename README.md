@@ -35,14 +35,25 @@ Do not expose port 5000 directly to the public internet.
 
 The app registers with `REGISTER`, consumes `USER_LIST`, and supports `SEND`, `GROUP_CREATE`, `GROUP_LIST`, and `GROUP_SEND`. Ciphertext is Base64 encoded to match the Python client.
 
-## Bluetooth
+## Direct Bluetooth
 
-Bluetooth transport is **not included in this first commit**. It needs a separate RFCOMM transport implementation, Android 12+ runtime permissions, discovery/pairing UX, and device-to-device tests. It will reuse the same encryption layer; Bluetooth pairing alone is not treated as proof of the sender's E2EE identity.
+The app includes a first RFCOMM direct-chat path:
+1. Pair the two Android phones in Android Settings first.
+2. On phone A, tap **Start Bluetooth server / wait for peer**.
+3. On phone B, enter phone A's paired Bluetooth MAC address and tap **Connect to paired Bluetooth device**.
+4. Grant the Bluetooth permissions when Android asks.
+5. After the peer identity appears in the activity log, send a message with **Send direct Bluetooth message**.
+
+Both devices must run this app. This first version supports one direct peer per app instance; it does not yet include Bluetooth device discovery UI, background reconnect, or multi-device routing. Bluetooth is only the transport: the message body is encrypted locally with the recipient's SealedBox public key before it is sent. Pairing is not treated as proof that the received E2EE identity is genuine, so verify identity fingerprints out-of-band before trusting a peer.
 
 ## Security notes
 
 This is a learning prototype, not a production messenger. The Python relay does not authenticate accounts or verify public-key ownership. SealedBox encrypts to a recipient but does not authenticate the sender. There is no forward secrecy, replay protection, offline delivery, or verified key directory. Verify fingerprints out-of-band before trusting a contact.
 
+## Build check
+
+A GitHub Actions workflow builds the debug APK on pushes and pull requests. A green workflow confirms compilation, not successful phone-to-laptop or phone-to-phone interoperability.
+
 ## Test status
 
-Source files are committed, but this environment has not run an Android Gradle build or tested against a physical Android device and the laptop relay. Treat the first milestone as needing build/device verification.
+The source has not yet been tested on physical Android devices or against a running laptop relay in this environment. Bluetooth RFCOMM requires two paired physical devices for meaningful verification. Treat this as an initial learning prototype, not a production messenger.
