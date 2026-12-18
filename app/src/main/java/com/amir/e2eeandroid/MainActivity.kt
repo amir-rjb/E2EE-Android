@@ -23,6 +23,7 @@ class MainActivity : Activity() {
     private lateinit var bluetoothAddressInput: EditText
     private var bluetooth: BluetoothDirect? = null
     private var bluetoothPeerPublicKey: String? = null
+    private var useBluetoothRelay = false
     private val onlineUsers = linkedMapOf<String, JSONObject>()
     private val groups = linkedMapOf<String, JSONObject>()
 
@@ -64,20 +65,28 @@ class MainActivity : Activity() {
         content.addView(action("Start Bluetooth server / wait for peer") {
             if (ensureBluetoothPermissions()) startBluetoothServer()
         })
-        content.addView(action("Connect to paired Bluetooth device") {
+        content.addView(action("Connect to paired phone (direct Bluetooth)") {
             if (ensureBluetoothPermissions()) connectBluetooth()
         })
-        content.addView(action("Disconnect Bluetooth") { bluetooth?.close() })
+        content.addView(action("Connect to Linux laptop over Bluetooth") {
+            if (ensureBluetoothPermissions()) connectBluetoothLaptop()
+        })
+        content.addView(action("Disconnect Bluetooth") {
+            useBluetoothRelay = false
+            bluetoothPeerPublicKey = null
+            bluetooth?.close()
+        })
         content.addView(action("Send direct Bluetooth message") { sendBluetoothMessage() })
 
         content.addView(label("Online users"))
-        content.addView(action("Refresh users") { relay.sendAsync(JSONObject().put("type", "LIST")) })
+        content.addView(action("Refresh users") { sendTransport(JSONObject().put("type", "LIST")) })
 
         content.addView(label("Private encrypted message"))
         targetIdInput = field("Recipient user ID", "")
         messageInput = field("Message", "")
         content.addView(targetIdInput); content.addView(messageInput)
         content.addView(action("Send private message") { sendPrivate() })
+        content.addView(action("Send public-room message") { sendPublic() })
 
         content.addView(label("Group chat"))
         groupNameInput = field("New group name", "Study group")
@@ -86,7 +95,7 @@ class MainActivity : Activity() {
         content.addView(groupNameInput); content.addView(groupMembersInput)
         content.addView(action("Create group") { createGroup() })
         content.addView(groupIdInput)
-        content.addView(action("List my groups") { relay.sendAsync(JSONObject().put("type", "GROUP_LIST")) })
+        content.addView(action("List my groups") { sendTransport(JSONObject().put("type", "GROUP_LIST")) })
         content.addView(action("Send encrypted group message") { sendGroup() })
 
         content.addView(label("Activity / messages"))
@@ -190,9 +199,9 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun newBluetoothTransport(): BluetoothDirect {
+    private fun newBluetoothTransport(helloType: String = "PEER_HELLO"): BluetoothDirect {
         val hello = JSONObject()
-            .put("type", "PEER_HELLO")
+            .put("type", helloType)
             .put("username", usernameInput.text.toString().trim().ifBlank { "android_user" })
             .put("user_id", identity.userId)
             .put("public_key", identity.publicKeyBase64())
@@ -209,10 +218,29 @@ class MainActivity : Activity() {
 
     private fun connectBluetooth() {
         val address = bluetoothAddressInput.text.toString().trim()
-        require(address.isNotBlank()) { "Enter the paired device MAC address" }
+        require(address.isNotBlank()) { "Enter the paired phone MAC address" }
+        useBluetoothRelay = false
         bluetoothPeerPublicKey = null
-        bluetooth = newBluetoothTransport()
+        bluetooth = newBluetoothTransport("PEER_HELLO")
         bluetooth?.connect(address)
+    }
+
+    private fun connectBluetoothLaptop() {
+        val address = bluetoothAddressInput.text.toString().trim()
+        require(address.isNotBlank()) { "Enter the laptop Bluetooth MAC address" }
+        useBluetoothRelay = true
+        bluetoothPeerPublicKey = null
+        bluetooth = newBluetoothTransport("REGISTER")
+        bluetooth?.connect(address)
+    }
+
+    private fun sendTransport(message: JSONObject) {
+        if (useBluetoothRelay) {
+            val transport = bluetooth ?: throw IllegalStateException("Bluetooth laptop link is not connected")
+            transport.sendAsync(message)
+        } else {
+            relay.sendAsync(message)
+        }
     }
 
     private fun sendBluetoothMessage() {
@@ -228,13 +256,27 @@ class MainActivity : Activity() {
         val id = targetIdInput.text.toString().trim()
         val user = onlineUsers[id] ?: throw IllegalArgumentException("User ID is not in the latest online list")
         val cipher = identity.seal(messageInput.text.toString(), user.getString("public_key"))
-        relay.sendAsync(JSONObject().put("type", "SEND").put("recipient_id", id).put("ciphertext", cipher))
+        sendTransport(JSONObject().put("type", "SEND").put("recipient_id", id).put("ciphertext", cipher))
+        messageInput.text.clear()
+    }
+
+    private fun sendPublic() {
+        val plaintext = messageInput.text.toString()
+        val count = plaintext.codePointCount(0, plaintext.length)
+        require(count in 1..500) { "Message must contain 1-500 characters" }
+        require(onlineUsers.isNotEmpty()) { "Refresh the online user list first" }
+        val packages = JSONObject()
+        onlineUsers.forEach { (uid, info) ->
+            packages.put(uid, identity.seal(plaintext, info.getString("public_key")))
+        }
+        sendTransport(JSONObject().put("type", "PUBLIC_SEND")
+            .put("message_length", count).put("encrypted_for", packages))
         messageInput.text.clear()
     }
 
     private fun createGroup() {
         val ids = groupMembersInput.text.toString().split(",").map { it.trim() }.filter { it.isNotEmpty() }
-        relay.sendAsync(JSONObject().put("type", "GROUP_CREATE")
+        sendTransport(JSONObject().put("type", "GROUP_CREATE")
             .put("name", groupNameInput.text.toString().trim())
             .put("member_ids", org.json.JSONArray(ids)))
     }
@@ -255,7 +297,7 @@ class MainActivity : Activity() {
                 packages.put(uid, identity.seal(messageInput.text.toString(), publicKey))
             }
         }
-        relay.sendAsync(JSONObject().put("type", "GROUP_SEND").put("group_id", gid)
+        sendTransport(JSONObject().put("type", "GROUP_SEND").put("group_id", gid)
             .put("message_length", messageInput.text.toString().codePointCount(0, messageInput.text.toString().length)).put("encrypted_for", packages))
         messageInput.text.clear()
     }
