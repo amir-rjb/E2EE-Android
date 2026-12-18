@@ -22,29 +22,43 @@ Native Kotlin Android client for the companion Python relay in [amir-rjb/E2EE](h
 
 ## Connect phone to laptop
 
-1. Run the Python relay from the desktop repository: `python server.py`.
-2. Find the laptop's Wi-Fi LAN address (on Linux: `ip -br addr`; use the IPv4 address of the Wi-Fi interface).
-3. Make sure the phone and laptop are on the same Wi-Fi network.
+### Wi-Fi
+1. Run `python server.py` from the desktop E2EE repository.
+2. Find the laptop's Wi-Fi IPv4 address (Linux: `ip -br addr`).
+3. Connect both devices to the same Wi-Fi network.
 4. Allow inbound TCP port 5000 on the laptop firewall for the private LAN only.
-5. In the app, enter the laptop IP, port `5000`, and a unique username, then tap Connect.
-6. Refresh online users, copy a recipient ID, and send a private message.
+5. Enter the laptop IP, port `5000`, and a unique username in the app, then tap **Connect to Python relay**.
+6. Refresh online users, then send private, public-room, or group messages.
+
+### Bluetooth
+Follow the **Android phone to Linux laptop** steps in the Direct Bluetooth section below.
 
 Do not expose port 5000 directly to the public internet.
 
 ## Protocol compatibility
 
-The app registers with `REGISTER`, consumes `USER_LIST`, and supports `SEND`, `GROUP_CREATE`, `GROUP_LIST`, and `GROUP_SEND`. Ciphertext is Base64 encoded to match the Python client.
+The app registers with `REGISTER`, consumes `USER_LIST`, and supports `SEND`, `PUBLIC_SEND`, `GROUP_CREATE`, `GROUP_LIST`, and `GROUP_SEND`. Ciphertext is Base64 encoded to match the Python client. The Bluetooth laptop bridge passes RFCOMM sockets to the same Python `handle_client` implementation, so the protocol and cryptography do not fork.
 
 ## Direct Bluetooth
 
-The app includes a first RFCOMM direct-chat path:
+### Android phone to Linux laptop (same E2EE relay)
+
+The desktop repository includes `bluetooth_server.py`, which exposes the existing Python relay protocol over Bluetooth Classic RFCOMM:
+1. On Ubuntu, install Bluetooth support: `sudo apt install bluez python3-bluez`.
+2. Pair the phone with the laptop in the operating system's Bluetooth settings. Keep the laptop adapter on and discoverable while pairing.
+3. From the desktop E2EE repository folder, start the Bluetooth listener with `sudo python3 bluetooth_server.py`. It advertises the RFCOMM service UUID used by the Android app.
+4. In Android Settings, confirm the laptop is paired. In the app, enter the laptop Bluetooth MAC address and tap **Connect to Linux laptop over Bluetooth**.
+5. Once the app receives the online-user list, private, public-room, and group messages use the Bluetooth link. No Wi-Fi IP is required.
+
+### Android phone to another Android phone (direct chat)
+
 1. Pair the two Android phones in Android Settings first.
 2. On phone A, tap **Start Bluetooth server / wait for peer**.
-3. On phone B, enter phone A's paired Bluetooth MAC address and tap **Connect to paired Bluetooth device**.
+3. On phone B, enter phone A's paired Bluetooth MAC address and tap **Connect to paired phone (direct Bluetooth)**.
 4. Grant the Bluetooth permissions when Android asks.
 5. After the peer identity appears in the activity log, send a message with **Send direct Bluetooth message**.
 
-Both devices must run this app. This first version supports one direct peer per app instance; it does not yet include Bluetooth device discovery UI, background reconnect, or multi-device routing. Bluetooth is only the transport: the message body is encrypted locally with the recipient's SealedBox public key before it is sent. Pairing is not treated as proof that the received E2EE identity is genuine, so verify identity fingerprints out-of-band before trusting a peer.
+Both Bluetooth modes support one active peer per app instance. Bluetooth is only the transport: message bodies are encrypted locally with the recipient's SealedBox public key. Pairing is not treated as proof that the received E2EE identity is genuine, so verify identity fingerprints out-of-band before trusting a peer.
 
 ## Security notes
 
