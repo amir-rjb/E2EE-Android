@@ -17,12 +17,13 @@ class RelayClient(
     private val onEvent: (JSONObject) -> Unit,
     private val onStatus: (String) -> Unit
 ) {
-    private val worker = Executors.newSingleThreadExecutor()
+    private val readerWorker = Executors.newSingleThreadExecutor()
+    private val senderWorker = Executors.newSingleThreadExecutor()
     @Volatile private var socket: Socket? = null
     @Volatile private var writer: BufferedWriter? = null
 
     fun connect(host: String, port: Int, username: String, userId: String, publicKey: String) {
-        worker.execute {
+        readerWorker.execute {
             try {
                 closeInternal()
                 onStatus("Connecting to $host:$port ...")
@@ -60,11 +61,11 @@ class RelayClient(
     }
 
     fun sendAsync(json: JSONObject) {
-        worker.execute { try { send(json) } catch (e: Exception) { onStatus(e.message ?: "Send failed") } }
+        senderWorker.execute { try { send(json) } catch (e: Exception) { onStatus(e.message ?: "Send failed") } }
     }
 
     fun close() {
-        worker.execute { closeInternal(); onStatus("Disconnected") }
+        senderWorker.execute { closeInternal(); onStatus("Disconnected") }
     }
 
     private fun closeInternal() {
