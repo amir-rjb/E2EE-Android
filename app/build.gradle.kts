@@ -24,6 +24,6 @@ android {
 }
 
 dependencies {
-    implementation("com.goterl:lazysodium-android:5.2.0")
+    implementation("com.goterl:lazysodium-android:5.2.0@aar")
     implementation("net.java.dev.jna:jna:5.17.0@aar")
 }
