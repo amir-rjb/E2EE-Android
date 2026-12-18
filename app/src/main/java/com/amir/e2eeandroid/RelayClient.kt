@@ -65,10 +65,11 @@ class RelayClient(
     }
 
     fun close() {
-        senderWorker.execute { closeInternal(); onStatus("Disconnected") }
+        closeInternal()
+        onStatus("Disconnected")
     }
 
-    private fun closeInternal() {
+    @Synchronized private fun closeInternal() {
         try { socket?.close() } catch (_: Exception) { }
         socket = null
         writer = null
