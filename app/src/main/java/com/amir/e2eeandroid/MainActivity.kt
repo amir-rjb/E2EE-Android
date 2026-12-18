@@ -53,6 +53,8 @@ class MainActivity : Activity() {
         usernameInput = field("Username", "android_user")
         content.addView(hostInput); content.addView(portInput); content.addView(usernameInput)
         content.addView(action("Connect to Python relay") {
+            useBluetoothRelay = false
+            bluetooth?.close()
             val port = portInput.text.toString().toIntOrNull() ?: 5000
             relay.connect(hostInput.text.toString(), port, usernameInput.text.toString(),
                 identity.userId, identity.publicKeyBase64())
@@ -226,6 +228,7 @@ class MainActivity : Activity() {
     }
 
     private fun connectBluetoothLaptop() {
+        relay.close()
         val address = bluetoothAddressInput.text.toString().trim()
         require(address.isNotBlank()) { "Enter the laptop Bluetooth MAC address" }
         useBluetoothRelay = true
