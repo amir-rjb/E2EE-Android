@@ -2,6 +2,7 @@ package com.amir.e2eeandroid
 
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothServerSocket
 import android.content.Context
 import org.json.JSONObject
 import java.io.BufferedReader
@@ -29,6 +30,7 @@ class BluetoothDirect(
         (context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
     private val io = Executors.newCachedThreadPool()
     private val sender = Executors.newSingleThreadExecutor()
+    @Volatile private var serverSocket: BluetoothServerSocket? = null
     @Volatile private var socket: android.bluetooth.BluetoothSocket? = null
     @Volatile private var writer: BufferedWriter? = null
 
@@ -38,8 +40,10 @@ class BluetoothDirect(
                 val bt = adapter ?: throw IllegalStateException("This device has no Bluetooth adapter")
                 onStatus("Waiting for a paired Bluetooth peer…")
                 val server = bt.listenUsingRfcommWithServiceRecord("E2EE Messenger", SERVICE_UUID)
+                serverSocket = server
                 val accepted = server.accept()
                 server.close()
+                serverSocket = null
                 attach(accepted)
             } catch (e: Exception) {
                 onStatus("Bluetooth server error: ${e.message}")
@@ -101,6 +105,8 @@ class BluetoothDirect(
     }
 
     private fun closeInternal() {
+        try { serverSocket?.close() } catch (_: Exception) { }
+        serverSocket = null
         try { socket?.close() } catch (_: Exception) { }
         socket = null
         writer = null
